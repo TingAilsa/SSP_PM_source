@@ -1,0 +1,17 @@
+numpy
+pandas
+pyarrow
+pyyaml
+scipy
+scikit-learn
+joblib
+matplotlib
+xarray
+netCDF4
+h5netcdf
+cftime
+zarr
+gcsfs        # Pangeo CMIP6 (Google Cloud)
+s3fs         # NEX-GDDP-CMIP6 (AWS)
+requests
+cartopy      # optional: map projections and state borders

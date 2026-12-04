@@ -1,0 +1,136 @@
+# =============================================================================
+# Configuration: projecting source-specific PM2.5 under CMIP6 SSPs over CONUS
+# Edit the sections marked  <-- EDIT  to match your training data / ML models.
+# =============================================================================
+
+paths:
+  out_dir: ./ssp_outputs                       # everything this pipeline writes
+  training_table: ./my_training_table.parquet  # <-- EDIT (parquet or csv[.gz])
+  model_dir: ./trained_models                  # <-- EDIT one file per source: {source}.joblib
+
+# Columns in your 2010-2020 training table  <-- EDIT
+training_columns:
+  cell_id: cell_id        # unique id of grid cell / site
+  lat: lat
+  lon: lon                # -180..180
+  year: year
+  month: month            # if absent, a 'date' column is used to derive it
+  region: null            # optional column name with region labels; null = auto boxes
+
+# PM2.5 sources predicted by your ML models (file names in model_dir)  <-- EDIT
+sources: [Secondary_sulfate, Secondary_nitrate, Traffic, Biomass_burning, Industrial, Dust]
+target_transform: none    # none | log | log1p  (inverse is applied to predictions)
+clip_negative: true
+
+domain: {lat_min: 24.0, lat_max: 50.0, lon_min: -125.0, lon_max: -66.0, buffer_deg: 2.0}
+
+scenarios: [ssp126, ssp245, ssp370, ssp585]
+baseline: [2010, 2020]
+periods:                  # IPCC AR6 periods (edit freely)
+  near: [2021, 2040]
+  mid:  [2041, 2060]
+  long: [2081, 2100]
+
+# ---------------------------------------------------------------------------
+# CMIP6 meteorology
+# ---------------------------------------------------------------------------
+cmip6:
+  source: pangeo          # pangeo (raw GCM, monthly, Google Cloud zarr) | nexgddp (bias-corrected daily 0.25 deg, AWS)
+  pangeo_catalog_csv: https://storage.googleapis.com/cmip6/pangeo-cmip6.csv
+  nexgddp_bucket: s3://nex-gddp-cmip6/NEX-GDDP-CMIP6
+  # model -> preferred member (falls back to first available member)
+  models:
+    ACCESS-CM2: r1i1p1f1
+    CanESM5: r1i1p1f1
+    EC-Earth3: r1i1p1f1
+    GFDL-ESM4: r1i1p1f1
+    IPSL-CM6A-LR: r1i1p1f1
+    MIROC6: r1i1p1f1
+    MPI-ESM1-2-LR: r1i1p1f1
+    MRI-ESM2-0: r1i1p1f1
+    NorESM2-LM: r1i1p1f1
+    UKESM1-0-LL: r1i1p1f2
+  # variable -> CMIP6 table (Pangeo). NEX-GDDP only offers: tas tasmax tasmin pr hurs huss sfcWind rsds rlds
+  variables:
+    tas: Amon
+    tasmax: Amon
+    pr: Amon
+    hurs: Amon
+    huss: Amon
+    sfcWind: Amon
+    uas: Amon
+    vas: Amon
+    ps: Amon
+    rsds: Amon
+    clt: Amon
+    bldep: AERmon         # boundary-layer depth; only some models archive it
+
+# ---------------------------------------------------------------------------
+# SSP gridded emissions (input4MIPs, CMIP6 harmonised IAM scenarios, 0.5 deg)
+# ---------------------------------------------------------------------------
+emissions:
+  esgf_index_nodes:
+    - https://esgf-node.ornl.gov/esgf-1-5-bridge
+    - https://esgf.ceda.ac.uk/esg-search/search
+    - https://esgf-data.dkrz.de/esg-search/search
+  species: [SO2, NOx, NH3, BC, OC, NMVOC, CO]
+  categories: [anthro, openburning]
+  # Ratio scale used to scale your observed emission predictors: cell | region | conus
+  ratio_scale: region
+  ratio_cap: [0.0, 5.0]
+  keep_raw_files: true
+
+# CMIP6 anthro sector index -> name (sector dimension in *-em-anthro files)
+anthro_sectors:
+  0: Agriculture
+  1: Energy
+  2: Industrial
+  3: Transportation
+  4: Residential_Commercial
+  5: Solvents
+  6: Waste
+  7: Shipping
+
+# ---------------------------------------------------------------------------
+# How each predictor in YOUR model is moved into the future   <-- EDIT
+#   kind: met     -> delta from CMIP6 variable `var` (after unit `transform`)
+#                    delta: additive (temperature-like) | multiplicative (pr, wind, PBLH)
+#   kind: emis    -> scaled by SSP ratio of `species` summed over `sectors`
+#                    (category anthro or openburning; sectors: all or list of names)
+#   kind: static  -> held at observed value (land use, elevation, road density...)
+#   kind: time    -> held at observed value (year/month/day-of-year); do NOT extrapolate time
+# Predictors not listed are held constant and reported as a warning.
+# ---------------------------------------------------------------------------
+predictors:
+  temp_2m:       {kind: met, var: tas,     transform: K_to_C,      delta: additive}
+  tmax_2m:       {kind: met, var: tasmax,  transform: K_to_C,      delta: additive}
+  precip:        {kind: met, var: pr,      transform: kgm2s_to_mmday, delta: multiplicative}
+  rh:            {kind: met, var: hurs,    transform: none,        delta: additive, lower_bound: 0, upper_bound: 100}
+  wind_speed:    {kind: met, var: sfcWind, transform: none,        delta: multiplicative}
+  pblh:          {kind: met, var: bldep,   transform: none,        delta: multiplicative}
+  surf_pressure: {kind: met, var: ps,      transform: Pa_to_hPa,   delta: additive}
+  so2_emis:      {kind: emis, species: SO2, category: anthro, sectors: [Energy, Industrial]}
+  nox_traffic:   {kind: emis, species: NOx, category: anthro, sectors: [Transportation]}
+  nh3_emis:      {kind: emis, species: NH3, category: anthro, sectors: all}
+  bc_emis:       {kind: emis, species: BC,  category: anthro, sectors: all}
+  fire_oc:       {kind: emis, species: OC,  category: openburning, sectors: all}
+  elevation:     {kind: static}
+  year:          {kind: time}
+  month:         {kind: time}
+
+# Optional explicit feature order if models lack `feature_names_in_`
+feature_order: null
+
+projection:
+  bias_correction: delta          # delta (change-factor on observed predictors)
+  multiplicative_cap: [0.2, 5.0]  # bounds on multiplicative change factors
+  variants: [combined, climate_only, emission_only]
+  attribution_periods: [long]     # climate_only / emission_only runs only for these periods
+  rows_per_cell_month: 5          # random observed rows kept per cell x month (null = all rows)
+  random_state: 42
+# Optional per-predictor keys: scale: linear|log|log1p (how the predictor is stored in your
+# training table, so ratios are applied in linear space), lower_bound / upper_bound (e.g. rh 0-100).
+
+premodel:
+  adversarial_sample: 20000       # rows per class for adversarial validation
+  mess_sample: 50000
