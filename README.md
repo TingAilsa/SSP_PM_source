@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Projecting source-specific PM2.5 over CONUS under CMIP6 SSPs
 
 This pipeline takes ML models trained on 2010–2020 source-apportioned PM2.5 (for example PMF sources
@@ -95,3 +96,7 @@ scenario layers for them, such as SSP gridded population (SEDAC) or LUH2 land us
 * NEX-GDDP-CMIP6: `s3://nex-gddp-cmip6/NEX-GDDP-CMIP6/<model>/<exp>/<member>/<var>/` (anonymous S3)
 * input4MIPs SSP emissions via the ESGF search API. The LLNL node shut down in July 2025, so the
   script tries `esgf-node.ornl.gov/esgf-1-5-bridge`, then CEDA, then DKRZ.
+=======
+# SSP_PM_source
+SSP CIM6, PM2.5 source impacts and predictor relationships from HEI CONUS, future projections
+>>>>>>> 0408ab0092588ad605084972c900a5f15a4fef95
